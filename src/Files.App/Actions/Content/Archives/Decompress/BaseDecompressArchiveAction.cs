@@ -91,7 +91,7 @@ namespace Files.App.Actions
 					if (zipFile is null)
 						return true;
 
-					return zipFile.ArchiveFileData.Select(file =>
+					var rootItems = zipFile.ArchiveFileData.Select(file =>
 					{
 						var pathCharIndex = file.FileName.IndexOfAny(['/', '\\']);
 						if (pathCharIndex == -1)
@@ -99,7 +99,38 @@ namespace Files.App.Actions
 						else
 							return file.FileName.Substring(0, pathCharIndex);
 					})
-					.Distinct().Count() > 1;
+					.Distinct()
+					.ToList();
+
+					// If "." or ".." is the only root item, re-evaluate based on actual contents
+					if (rootItems.Count == 1 && (rootItems[0] == "." || rootItems[0] == ".."))
+					{
+						// Skip the "." or ".." prefix and count the next level
+						rootItems = zipFile.ArchiveFileData.Select(file =>
+						{
+							var fileName = file.FileName;
+
+							// Remove leading "./" or "../" prefix
+							if (fileName.StartsWith("./") || fileName.StartsWith(".\\"))
+								fileName = fileName.Substring(2);
+							else if (fileName.StartsWith("../") || fileName.StartsWith("..\\"))
+								fileName = fileName.Substring(3);
+							else if (fileName == "." || fileName == "..")
+								return string.Empty; // Ignore bare "." or ".." entries
+
+							// Extract the root item from the cleaned path
+							var pathCharIndex = fileName.IndexOfAny(['/', '\\']);
+							if (pathCharIndex == -1)
+								return fileName;
+							else
+								return fileName.Substring(0, pathCharIndex);
+						})
+						.Where(item => !string.IsNullOrEmpty(item)) // Filter out empty entries
+						.Distinct()
+						.ToList();
+					}
+
+					return rootItems.Count > 1;
 				});
 
 				if (smart && currentFolder is not null && isMultipleItems)
